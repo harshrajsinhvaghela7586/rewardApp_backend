@@ -1,3 +1,5 @@
+const { notifySms } = require('../utils/notifySms');
+const { env } = require('../config/env');
 const ScratchCard = require('../models/ScratchCard');
 const User = require('../models/User');
 const ActivityLog = require('../models/ActivityLog');
@@ -29,10 +31,15 @@ exports.issueReward = async (req, res, next) => {
       targetUser: userId,
     });
 
+    const sms = await notifySms({
+      user, template: env.sms.rewardTemplate, vars: [amount], adminId: req.admin._id, label: 'reward issued',
+    });
+
     res.status(201).json({
       success: true,
       message: `₹${amount} scratch card issued to ${user.email || user.phone}`,
       card,
+      sms,
     });
   } catch (err) {
     next(err);

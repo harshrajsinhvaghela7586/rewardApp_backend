@@ -17,9 +17,10 @@ exports.getAllUsers = async (req, res, next) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 100);
 
     const query = {};
+    const and = [];
 
     if (search) {
-      const safe = escapeRegex(String(search).slice(0, 100));
+      const safe = escapeRegex(String(search).trim().slice(0, 100));
       query.$or = [
         { email: { $regex: safe, $options: 'i' } },
         { name: { $regex: safe, $options: 'i' } },
@@ -29,12 +30,55 @@ exports.getAllUsers = async (req, res, next) => {
 
     if (status && ['active', 'inactive', 'blocked'].includes(String(status))) query.status = String(status);
 
-    const total = await User.countDocuments(query);
-    const users = await User.find(query)
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .select('-__v');
+    // ---- optional filters (all additive; omitting them keeps the old behaviour) ----
+    if (req.query.verified === 'true') query.isVerified = true;
+    if (req.query.verified === 'false') query.isVerified = false;
+
+    const has = (f) => ({ [f]: { $nin: [null, ''], $exists: true } });
+    const missing = (f) => ({ $or: [{ [f]: { $exists: false } }, { [f]: null }, { [f]: '' }] });
+    if (req.query.kyc === 'complete' || req.query.kyc === 'incomplete') {
+      const complete = {
+        $and: [
+          has('rcFileUrl'), has('aadhaarFrontUrl'), has('aadhaarBackUrl'), has('panUrl'),
+          { $or: [{ claimedPrevious: 'no' }, has('previousPolicyUrl')] },
+        ],
+      };
+      and.push(req.query.kyc === 'complete' ? complete : { $nor: [complete] });
+    }
+
+    if (req.query.policy === 'with' || req.query.policy === 'without') {
+      const ids = await Policy.distinct('userId');
+      and.push({ _id: req.query.policy === 'with' ? { $in: ids } : { $nin: ids } });
+    }
+
+    if (['pending', 'none', 'scratched'].includes(String(req.query.reward))) {
+      const pendingIds = await ScratchCard.distinct('userId', { isScratched: false });
+      const anyIds = await ScratchCard.distinct('userId');
+      if (req.query.reward === 'pending') and.push({ _id: { $in: pendingIds } });
+      else if (req.query.reward === 'none') and.push({ _id: { $nin: anyIds } });
+      else {
+        const pend = new Set(pendingIds.map(String));
+        and.push({ _id: { $in: anyIds.filter((id) => !pend.has(String(id))) } });
+      }
+    }
+
+    const from = req.query.from ? new Date(String(req.query.from)) : null;
+    const to = req.query.to ? new Date(String(req.query.to)) : null;
+    if ((from && !isNaN(from)) || (to && !isNaN(to))) {
+      const range = {};
+      if (from && !isNaN(from)) range.$gte = from;
+      if (to && !isNaN(to)) { to.setHours(23, 59, 59, 999); range.$lte = to; }
+      query.createdAt = range;
+    }
+
+    if (and.length) query.$and = and;
+
+    const sortKey = { newest: { createdAt: -1 }, oldest: { createdAt: 1 }, name: { name: 1, createdAt: -1 } }[String(req.query.sort)] || { createdAt: -1 };
+
+    const [total, users] = await Promise.all([
+      User.countDocuments(query),
+      User.find(query).sort(sortKey).skip((page - 1) * limit).limit(limit).select('-__v'),
+    ]);
 
     // Reward statistics and policy for the users on this page, in two queries (not one request per user)
     const ids = users.map((u) => u._id);

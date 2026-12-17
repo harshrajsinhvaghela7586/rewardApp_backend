@@ -23,6 +23,8 @@ const activityLogSchema = new mongoose.Schema(
         'BANNER_TOGGLED',
         'REFERRAL_APPLIED',
         'ADMIN_LOGIN_LOCKED',
+        'SMS_SENT',
+        'SMS_FAILED',
       ],
       required: true,
     },
@@ -32,5 +34,8 @@ const activityLogSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+activityLogSchema.index({ createdAt: -1 });
+activityLogSchema.index({ action: 1, createdAt: -1 });
 
 module.exports = mongoose.model('ActivityLog', activityLogSchema);

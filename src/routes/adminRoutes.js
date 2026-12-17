@@ -40,6 +40,7 @@ router.get('/me', adminAuthController.getMe);
 
 // ── Dashboard ──────────────────────────────────────────────────
 router.get('/dashboard', adminDashboardController.getDashboard);
+router.get('/activity', adminDashboardController.getActivity);
 
 // ── Users CRUD ─────────────────────────────────────────────────
 router.get('/users',     adminUserController.getAllUsers);

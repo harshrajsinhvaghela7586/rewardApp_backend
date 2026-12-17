@@ -60,6 +60,14 @@ const env = {
     expiresIn: parseInt(process.env.OTP_EXPIRES_IN) || 5, // minutes
   },
 
+  // Customer notification SMS (2Factor transactional SMS, needs a DLT-approved template)
+  sms: {
+    enabled: process.env.SMS_NOTIFICATIONS === 'true',
+    senderId: process.env.SMS_SENDER_ID,
+    rewardTemplate: process.env.SMS_TEMPLATE_REWARD,
+    policyTemplate: process.env.SMS_TEMPLATE_POLICY,
+  },
+
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
     apiKey: process.env.CLOUDINARY_API_KEY,

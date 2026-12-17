@@ -27,4 +27,6 @@ const policySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+policySchema.index({ userId: 1 });
+
 module.exports = mongoose.model('Policy', policySchema);

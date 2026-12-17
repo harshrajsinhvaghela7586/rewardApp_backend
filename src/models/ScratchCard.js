@@ -21,4 +21,7 @@ const scratchCardSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+scratchCardSchema.index({ userId: 1, isScratched: 1 });
+scratchCardSchema.index({ userId: 1, createdAt: -1 });
+
 module.exports = mongoose.model('ScratchCard', scratchCardSchema);

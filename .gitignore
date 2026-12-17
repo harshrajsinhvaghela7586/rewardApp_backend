@@ -8,7 +8,6 @@ yarn-error.log*
 pnpm-debug.log*
 yarn.lock
 pnpm-lock.yaml
-
 backend.zip
 # ===========================
 # Environment Variables

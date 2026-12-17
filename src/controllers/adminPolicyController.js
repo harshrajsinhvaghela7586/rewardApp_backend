@@ -1,3 +1,5 @@
+const { notifySms } = require('../utils/notifySms');
+const { env } = require('../config/env');
 const Policy = require('../models/Policy');
 const User = require('../models/User');
 const ActivityLog = require('../models/ActivityLog');
@@ -46,7 +48,11 @@ exports.uploadPolicy = async (req, res, next) => {
       targetUser: userId,
     });
 
-    res.status(201).json({ success: true, policy: sanitizePolicy(policy) });
+    const sms = await notifySms({
+      user, template: env.sms.policyTemplate, vars: [policyNumber], adminId: req.admin._id, label: 'policy uploaded',
+    });
+
+    res.status(201).json({ success: true, policy: sanitizePolicy(policy), sms });
   } catch (err) {
     await cleanupUploaded(req).catch(() => {});
     next(err);

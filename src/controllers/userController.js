@@ -1,6 +1,9 @@
 const User = require('../models/User');
-const cloudinary = require('../config/cloudinary');
 const { getApplicationStatus } = require('../utils/profileStatus');
+const { destroyByUrl } = require('../utils/cloudinaryFiles');
+const { sanitizeUser } = require('../utils/sanitize');
+const { cleanupUploaded } = require('../middlewares/uploadMiddleware');
+const ActivityLog = require('../models/ActivityLog');
 
 // GET /api/user/me
 exports.getMe = async (req, res, next) => {
@@ -19,7 +22,7 @@ exports.getMe = async (req, res, next) => {
 
     res.json({
       success: true,
-      user,
+      user: sanitizeUser(user),
       application,
     });
   } catch (err) {
@@ -80,10 +83,31 @@ exports.applyReferral = async (req, res, next) => {
       });
     }
 
+    if (referrer.status === 'blocked' || referrer.status === 'inactive') {
+      return res.status(400).json({
+        success: false,
+        message: 'This referral code is not valid',
+      });
+    }
+
+    // No circular referrals (A used B's code and now B uses A's code)
+    if (referrer.referredBy && String(referrer.referredBy) === String(currentUser._id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'This referral code cannot be used',
+      });
+    }
+
     currentUser.referredBy = referrer._id;
     currentUser.referralPrompted = true;
 
     await currentUser.save();
+
+    await ActivityLog.create({
+      action: 'REFERRAL_APPLIED',
+      description: `Referral ${code} applied by ${currentUser.phone}`,
+      targetUser: currentUser._id,
+    });
 
     return res.json({
       success: true,
@@ -125,183 +149,97 @@ exports.skipReferral = async (req, res, next) => {
 // POST /api/user/profile
 exports.submitProfile = async (req, res, next) => {
   try {
+    const body = req.body || {};
     const {
       name,
       email,
       dob,
       claimedPrevious,
-      hasPreviousPolicy,
+      vehicleDetails,
       nomineeName,
       nomineeRelationship,
       nomineeDob,
       nomineeMobile,
-    } = req.body;
+    } = body;
 
     const userId = req.user.id;
 
-    if (!name?.trim()) {
+    const claimed =
+      claimedPrevious === 'yes' ? 'yes' : claimedPrevious === 'no' ? 'no' : null;
+
+    if (!claimed) {
+      await cleanupUploaded(req);
       return res.status(400).json({
         success: false,
-        message: 'Name is required',
+        message: 'Please specify whether you have claimed your previous insurance.',
       });
     }
 
-    if (!email?.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email is required',
-      });
+    const hasPolicy = claimed === 'yes';
+
+    const update = {
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      dob: new Date(dob),
+      claimedPrevious: claimed,
+      hasPreviousPolicy: hasPolicy,
+    };
+
+    if (vehicleDetails !== undefined && vehicleDetails !== null) {
+      update.vehicleDetails = String(vehicleDetails).trim();
     }
 
-    if (!dob) {
-      return res.status(400).json({
-        success: false,
-        message: 'Date of birth is required',
-      });
-    }
+    // Replace a stored file: remember the old link so it can be deleted after the update succeeds
+    const oldFiles = [];
+    const replaceFile = (field, urlKey, nameKey, previousUrl) => {
+      const file = req.files?.[field]?.[0];
+      if (!file) return;
+      if (previousUrl) oldFiles.push(previousUrl);
+      update[urlKey] = file.path;
+      update[nameKey] = file.originalname;
+    };
 
-   const claimed =
-  claimedPrevious === 'yes'
-    ? 'yes'
-    : claimedPrevious === 'no'
-      ? 'no'
-      : null;
+    replaceFile('rc', 'rcFileUrl', 'rcFileName', req.user.rcFileUrl);
+    replaceFile('policy', 'previousPolicyUrl', 'previousPolicyFileName', req.user.previousPolicyUrl);
+    replaceFile('aadhaarFront', 'aadhaarFrontUrl', 'aadhaarFrontFileName', req.user.aadhaarFrontUrl);
+    replaceFile('aadhaarBack', 'aadhaarBackUrl', 'aadhaarBackFileName', req.user.aadhaarBackUrl);
+    replaceFile('pan', 'panUrl', 'panFileName', req.user.panUrl);
 
-if (!claimed) {
-  return res.status(400).json({
-    success: false,
-    message:
-      'Please specify whether you have claimed your previous insurance.',
-  });
-}
-
-const hasPolicy = claimed === 'yes';
-
-const update = {
-  name: name.trim(),
-  email: email.trim().toLowerCase(),
-  dob: new Date(dob),
-
-  claimedPrevious: claimed,
-  hasPreviousPolicy: hasPolicy,
-};
-
-    // RC
-    if (req.files?.rc?.[0]) {
-      if (req.user.rcFileUrl) {
-        const publicId = req.user.rcFileUrl
-          .split('/')
-          .slice(-2)
-          .join('/')
-          .split('.')[0];
-
-        await cloudinary.uploader
-          .destroy(publicId, {
-            resource_type: 'raw',
-          })
-          .catch(() => { });
-      }
-
-      update.rcFileUrl = req.files.rc[0].path;
-      update.rcFileName =
-        req.files.rc[0].originalname;
-    }
-
-    // Insurance
-    if (req.files?.policy?.[0]) {
-      if (req.user.previousPolicyUrl) {
-        const publicId =
-          req.user.previousPolicyUrl
-            .split('/')
-            .slice(-2)
-            .join('/')
-            .split('.')[0];
-
-        await cloudinary.uploader
-          .destroy(publicId, {
-            resource_type: 'raw',
-          })
-          .catch(() => { });
-      }
-
-      update.previousPolicyUrl =
-        req.files.policy[0].path;
-
-      update.previousPolicyFileName =
-        req.files.policy[0].originalname;
-    }
-
-    // If user selected NO, clear old insurance
+    // If the user answered NO, the old insurance document is no longer needed
     if (!hasPolicy) {
+      if (req.user.previousPolicyUrl && !update.previousPolicyUrl) oldFiles.push(req.user.previousPolicyUrl);
       update.previousPolicyUrl = '';
       update.previousPolicyFileName = '';
     }
 
-    // Aadhaar
-    // Aadhaar Front
-    if (req.files?.aadhaarFront?.[0]) {
-      update.aadhaarFrontUrl =
-        req.files.aadhaarFront[0].path;
+    // Nominee: only touch the fields that were actually sent, so a partial re-submit never erases it
+    if (nomineeName !== undefined) update.nomineeName = String(nomineeName || '').trim();
+    if (nomineeRelationship !== undefined) update.nomineeRelationship = String(nomineeRelationship || '').trim();
+    if (nomineeDob !== undefined) update.nomineeDob = nomineeDob || null;
+    if (nomineeMobile !== undefined) update.nomineeMobile = String(nomineeMobile || '').trim();
 
-      update.aadhaarFrontFileName =
-        req.files.aadhaarFront[0].originalname;
+    let user;
+    try {
+      user = await User.findByIdAndUpdate(userId, update, { new: true, runValidators: true }).select('-__v');
+    } catch (dbErr) {
+      await cleanupUploaded(req);
+      throw dbErr;
     }
-
-    // Aadhaar Back
-    if (req.files?.aadhaarBack?.[0]) {
-      update.aadhaarBackUrl =
-        req.files.aadhaarBack[0].path;
-
-      update.aadhaarBackFileName =
-        req.files.aadhaarBack[0].originalname;
-    }
-
-    // PAN
-    if (req.files?.pan?.[0]) {
-      update.panUrl =
-        req.files.pan[0].path;
-
-      update.panFileName =
-        req.files.pan[0].originalname;
-    }
-
-    // Single nominee only
-    update.nomineeName =
-      nomineeName?.trim() || '';
-
-    update.nomineeRelationship =
-      nomineeRelationship?.trim() || '';
-
-    update.nomineeDob =
-      nomineeDob || null;
-
-    update.nomineeMobile =
-      nomineeMobile?.trim() || '';
-
-    const user = await User.findByIdAndUpdate(
-      userId,
-      update,
-      {
-        new: true,
-        runValidators: true,
-      }
-    ).select('-__v');
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'User not found',
-      });
+      await cleanupUploaded(req);
+      return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const application =
-      getApplicationStatus(user);
+    // Old files are removed only after the new data is safely saved
+    await Promise.all(oldFiles.map((url) => destroyByUrl(url)));
+
+    const application = getApplicationStatus(user);
 
     return res.json({
       success: true,
-      message:
-        'Profile submitted successfully. Our representative will contact you shortly.',
-      user,
+      message: 'Profile submitted successfully. Our representative will contact you shortly.',
+      user: sanitizeUser(user),
       application,
     });
   } catch (err) {
@@ -312,7 +250,7 @@ const update = {
 
 exports.updateProfile = async (req, res, next) => {
   try {
-    const { name, email } = req.body;
+    const { name, email } = req.body || {};
 
     if (!name?.trim()) {
       return res.status(400).json({
@@ -343,7 +281,7 @@ exports.updateProfile = async (req, res, next) => {
     return res.json({
       success: true,
       message: 'Profile updated successfully',
-      user,
+      user: sanitizeUser(user),
     });
   } catch (error) {
     next(error);

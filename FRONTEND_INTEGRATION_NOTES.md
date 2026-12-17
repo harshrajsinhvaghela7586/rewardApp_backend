@@ -6,7 +6,7 @@ The mobile app consumes `/api/auth/*`, `/api/user/*`, and `/api/policy/*` from t
 `POST /api/user/profile` accepts multipart fields:
 - `name`, `email`, `dob`, `claimedPrevious`, `hasPreviousPolicy`, `vehicleDetails`
 - `nomineeName`, `nomineeRelationship`, `nomineeDob`, `nomineeMobile`
-- files: `rc`, `policy`, `aadhaar`, `pan`
+- files: `rc`, `policy`, `aadhaarFront`, `aadhaarBack`, `pan` (JPG, PNG, WEBP or PDF, max 5 MB each)
 
 ## Cashback
 The backend intentionally keeps reward amount under admin control. Admin issues a scratch card using:

@@ -2,6 +2,15 @@ const streamifier = require('streamifier');
 
 const Banner = require('../models/Banner');
 const cloudinary = require('../config/cloudinary');
+const ActivityLog = require('../models/ActivityLog');
+
+const CTA_TYPES = ['none', 'auth', 'link', 'external', 'screen'];
+const cleanCta = (type, value) => {
+  const t = CTA_TYPES.includes(type) ? type : 'none';
+  return { ctaType: t, ctaValue: t === 'none' ? '' : String(value || '').trim().slice(0, 500) };
+};
+const audit = (req, action, banner) =>
+  ActivityLog.create({ action, description: `Banner "${banner.title || banner._id}"`, performedBy: req.admin && req.admin._id }).catch(() => {});
 
 /* ================================================= */
 /* CLOUDINARY UPLOAD */
@@ -76,7 +85,7 @@ const banners = await Banner.find({
     createdAt: -1,
   })
   .select(
-    'title subtitle imageUrl ctaText isActive'
+    'title subtitle imageUrl ctaText ctaType ctaValue order isActive'
   )
   .lean();
 
@@ -130,6 +139,8 @@ exports.createBanner = async (
       title,
       subtitle,
       ctaText,
+      ctaType,
+      ctaValue,
       isActive = true,
     } = req.body;
 
@@ -160,6 +171,7 @@ const nextOrder = lastBanner
   imagePublicId: upload.public_id,
 
   ctaText: ctaText?.trim() || '',
+  ...cleanCta(ctaType, ctaValue),
 
   order: nextOrder,
 
@@ -167,6 +179,8 @@ const nextOrder = lastBanner
     isActive === true ||
     isActive === 'true',
 });
+
+    audit(req, 'BANNER_CREATED', banner);
 
     return res.status(201).json({
       success: true,
@@ -204,7 +218,10 @@ exports.updateBanner = async (
       title,
       subtitle,
       ctaText,
-     isActive,
+      ctaType,
+      ctaValue,
+      order,
+      isActive,
     } = req.body;
 
    
@@ -221,6 +238,17 @@ exports.updateBanner = async (
     if (ctaText !== undefined) {
       banner.ctaText =
         ctaText.trim();
+    }
+
+    if (ctaType !== undefined || ctaValue !== undefined) {
+      Object.assign(
+        banner,
+        cleanCta(ctaType !== undefined ? ctaType : banner.ctaType, ctaValue !== undefined ? ctaValue : banner.ctaValue)
+      );
+    }
+
+    if (order !== undefined && Number.isFinite(Number(order))) {
+      banner.order = Math.max(0, Math.floor(Number(order)));
     }
 
     if (isActive !== undefined) {
@@ -249,6 +277,7 @@ exports.updateBanner = async (
     }
 
     await banner.save();
+    audit(req, 'BANNER_UPDATED', banner);
 
     return res.json({
       success: true,
@@ -287,6 +316,7 @@ exports.deleteBanner = async (
     );
 
     await Banner.findByIdAndDelete(id);
+    audit(req, 'BANNER_DELETED', banner);
 
     return res.json({
       success: true,
@@ -323,6 +353,7 @@ exports.toggleBanner = async (
       !banner.isActive;
 
     await banner.save();
+    audit(req, 'BANNER_TOGGLED', banner);
 
     return res.json({
       success: true,

@@ -11,6 +11,7 @@ const protect = async (req, res, next) => {
 
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, env.jwt.secret);
+    if (decoded.typ) throw new Error('Not a login token'); // download-link tokens cannot be used to log in
 
     const user = await User.findById(decoded.id).select('-__v');
     if (!user) {

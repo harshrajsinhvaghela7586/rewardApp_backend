@@ -6,9 +6,14 @@ const rateLimit = require('express-rate-limit');
 const mongoSanitize = require("@exortek/express-mongo-sanitize");
 
 const errorHandler = require('./middlewares/errorHandler');
-const routes = require('./routes/index');  
+const routes = require('./routes/index');
+const { env } = require('./config/env');
 
 const app = express();
+
+// Behind Render/other proxies every request arrives from the proxy's address.
+// Without this all users share ONE rate-limit counter. TRUST_PROXY=1 means "one proxy in front".
+app.set('trust proxy', env.trustProxy);
 
 // ── Security Headers ───────────────────────────────────────────
 app.use(helmet());
@@ -54,7 +59,7 @@ app.use(mongoSanitize());
 // ── Global Rate Limiter ────────────────────────────────────────
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: 300,
   message: { success: false, message: 'Too many requests. Please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -69,6 +74,26 @@ const otpLimiter = rateLimit({
 });
 app.use('/api/auth/send-otp',   otpLimiter);
 app.use('/api/auth/resend-otp', otpLimiter);
+
+// ── OTP verify limiter (per IP; each phone also has its own 5-attempt lock) ──
+const verifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { success: false, message: 'Too many attempts. Try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/auth/verify-otp', verifyLimiter);
+
+// ── Admin login limiter (per IP; each admin account also locks after 5 wrong passwords) ──
+const adminLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { success: false, message: 'Too many login attempts. Try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/admin/login', adminLoginLimiter);
 
 // ── Health Check ───────────────────────────────────────────────
 app.get('/health', (req, res) => {

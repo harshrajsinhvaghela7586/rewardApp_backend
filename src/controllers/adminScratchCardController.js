@@ -24,7 +24,7 @@ exports.issueReward = async (req, res, next) => {
 
     await ActivityLog.create({
       action: 'SCRATCH_CARD_ISSUED',
-      description: `Generated ₹${amount} card for ${user.email || user.phone} (Email & SMS)`,
+      description: `Generated ₹${amount} card for ${user.email || user.phone}`,
       performedBy: req.admin._id,
       targetUser: userId,
     });

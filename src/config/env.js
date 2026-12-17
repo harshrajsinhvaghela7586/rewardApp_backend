@@ -22,13 +22,27 @@ const validateEnv = () => {
     process.exit(1);
   }
 
+  if (!process.env.NODE_ENV) {
+    console.warn('⚠️  NODE_ENV is not set. Treating the server as PRODUCTION (safe default). Set NODE_ENV=production on your host.');
+  }
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.length < 32) {
+    console.warn('⚠️  JWT_SECRET is shorter than 32 characters. Use a long random secret.');
+  }
+
   console.log('✅ All environment variables loaded');
 };
 
 const env = {
   port: process.env.PORT || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
-  isDev: process.env.NODE_ENV !== 'production',
+  // Safe by default: anything other than an explicit "development" or "test" is treated as production.
+  // (Previously an unset NODE_ENV counted as development and leaked OTPs and stack traces.)
+  isDev: ['development', 'test'].includes(process.env.NODE_ENV),
+  // OTP is only ever echoed back in the API response when this is explicitly switched on AND not production.
+  exposeOtp:
+    ['development', 'test'].includes(process.env.NODE_ENV) &&
+    process.env.EXPOSE_OTP_IN_RESPONSE === 'true',
+  trustProxy: process.env.TRUST_PROXY === undefined ? 1 : Number(process.env.TRUST_PROXY),
 
   mongo: {
     uri: process.env.MONGO_URI,

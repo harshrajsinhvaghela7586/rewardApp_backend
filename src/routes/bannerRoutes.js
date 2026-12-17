@@ -6,7 +6,21 @@ const {
 } = require('../middlewares/adminAuthMiddleware');
 
 const bannerController = require('../controllers/bannerController');
-const bannerUpload = require('../middlewares/bannerUpload');
+const bannerUploadRaw = require('../middlewares/bannerUpload');
+const multer = require('multer');
+
+// Turns upload problems (wrong type, > 5 MB) into clean 400 errors instead of 500
+const bannerUpload = {
+  single: (field) => (req, res, next) =>
+    bannerUploadRaw.single(field)(req, res, (err) => {
+      if (!err) return next();
+      const message =
+        err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
+          ? 'Image is too large. Maximum size is 5 MB.'
+          : err.message;
+      return res.status(400).json({ success: false, message });
+    }),
+};
 
 const router = express.Router();
 

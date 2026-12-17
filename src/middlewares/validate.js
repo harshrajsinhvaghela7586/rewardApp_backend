@@ -1,6 +1,8 @@
 const Joi = require('joi');
 
 const validate = (schema) => (req, res, next) => {
+  // Express 5 leaves req.body undefined for non-JSON/non-form requests
+  if (!req.body || typeof req.body !== 'object') req.body = {};
   const { error } = schema.validate(req.body, { abortEarly: false });
   if (error) {
     const messages = error.details.map((d) => d.message).join(', ');
@@ -31,19 +33,50 @@ const guestLoginSchema = Joi.object({
 });
 
 // ── Profile Schema ────────────────────────────────
+// The app sends the nominee's date of birth as dd/mm/yyyy; ISO dates (yyyy-mm-dd) are accepted too.
+const nomineeDob = Joi.string().max(20).custom((value, helpers) => {
+  let y, m, d;
+  let match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+  if (match) { d = +match[1]; m = +match[2]; y = +match[3]; }
+  else if ((match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value))) { y = +match[1]; m = +match[2]; d = +match[3]; }
+  else return helpers.error('date.nominee');
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const real = date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+  if (!real || y < 1900 || date > new Date()) return helpers.error('date.nominee');
+  return value;
+}).messages({ 'date.nominee': 'Enter a valid nominee date of birth' });
+
+// Policyholder must be at least 18 years old (and not an impossible date)
+const eighteenYearsAgo = () => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - 18);
+  return d;
+};
+const adultDob = Joi.date().min('1900-01-01').custom((value, helpers) => {
+  if (value > eighteenYearsAgo()) return helpers.error('date.adult');
+  return value;
+}).messages({ 'date.adult': 'You must be at least 18 years old', 'date.base': 'Enter a valid date of birth' });
+
 const profileSchema = Joi.object({
   name: Joi.string().pattern(/^[A-Za-z .'-]{2,60}$/).required().messages({
     'string.pattern.base': 'Name can contain letters, spaces, apostrophes and dots only',
   }),
   email: Joi.string().email().required(),
-  dob: Joi.date().max('now').required(),
+  dob: adultDob.required(),
   claimedPrevious: Joi.string().valid('yes', 'no').required(),
   hasPreviousPolicy: Joi.boolean().required(),
   vehicleDetails: Joi.string().max(500).allow('', null),
   nomineeName: Joi.string().pattern(/^[A-Za-z .'-]{2,60}$/).allow('', null),
   nomineeRelationship: Joi.string().max(50).allow('', null),
-  nomineeDob: Joi.string().max(20).allow('', null),
+  nomineeDob: nomineeDob.allow('', null),
   nomineeMobile: Joi.string().pattern(/^[0-9]{10}$/).allow('', null),
+});
+
+const patchProfileSchema = Joi.object({
+  name: Joi.string().pattern(/^[A-Za-z .'-]{2,60}$/).required().messages({
+    'string.pattern.base': 'Name can contain letters, spaces, apostrophes and dots only',
+  }),
+  email: Joi.string().email().required(),
 });
 
 // ── Admin Schemas ─────────────────────────────────
@@ -54,7 +87,7 @@ const adminLoginSchema = Joi.object({
 
 const createUserSchema = Joi.object({
   name: Joi.string().min(2).max(50).required(),
-  email: Joi.string().email().required(),
+  email: Joi.string().email().allow('', null),
   phone: Joi.string().pattern(/^[0-9]{10}$/).required(),
   status: Joi.string().valid('active', 'inactive', 'blocked').default('active'),
 });
@@ -83,6 +116,7 @@ module.exports = {
     verifyOTP: verifyOTPSchema,
     guestLogin: guestLoginSchema,
     profile: profileSchema,
+    patchProfile: patchProfileSchema,
     adminLogin: adminLoginSchema,
     createUser: createUserSchema,
     updateUser: updateUserSchema,

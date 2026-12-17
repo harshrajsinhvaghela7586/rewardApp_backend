@@ -30,6 +30,11 @@ const bannerSchema = new mongoose.Schema(
       default: '',
     },
 
+    order: { type: Number, default: 0, index: true },
+
+    ctaType: { type: String, enum: ['none', 'auth', 'link', 'external', 'screen'], default: 'none' },
+    ctaValue: { type: String, trim: true, default: '' },
+
     isActive: {
       type: Boolean,
       default: true,

@@ -1,7 +1,11 @@
 const Policy = require('../models/Policy');
 const User = require('../models/User');
 const ActivityLog = require('../models/ActivityLog');
-const cloudinary = require('../config/cloudinary');
+const { destroyByUrl } = require('../utils/cloudinaryFiles');
+const { sanitizePolicy } = require('../utils/sanitize');
+const { cleanupUploaded } = require('../middlewares/uploadMiddleware');
+
+const INSURERS = ['ICICI', 'HDFC', 'Bajaj', 'Acko', 'Other'];
 
 // POST /api/admin/users/:userId/policy
 exports.uploadPolicy = async (req, res, next) => {
@@ -15,16 +19,19 @@ exports.uploadPolicy = async (req, res, next) => {
 
     // Purani policy check karo — delete from Cloudinary
     const existing = await Policy.findOne({ userId });
-    if (existing && existing.cloudinaryPublicId) {
-      await cloudinary.uploader.destroy(existing.cloudinaryPublicId, { resource_type: 'raw' }).catch(() => {});
+    if (existing) {
+      await destroyByUrl(existing.policyFileUrl);
       await Policy.findByIdAndDelete(existing._id);
     }
+
+    const insurer = INSURERS.includes(req.body && req.body.insurer) ? req.body.insurer : 'Other';
 
     const policyNumber = `POL-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
 
     const policy = await Policy.create({
       userId,
       policyNumber,
+      insurer,
       policyFileUrl: req.file.path,
       policyFileName: req.file.originalname,
      cloudinaryPublicId:
@@ -39,8 +46,9 @@ exports.uploadPolicy = async (req, res, next) => {
       targetUser: userId,
     });
 
-    res.status(201).json({ success: true, policy });
+    res.status(201).json({ success: true, policy: sanitizePolicy(policy) });
   } catch (err) {
+    await cleanupUploaded(req).catch(() => {});
     next(err);
   }
 };
@@ -50,7 +58,7 @@ exports.getUserPolicy = async (req, res, next) => {
   try {
     const policy = await Policy.findOne({ userId: req.params.userId });
     if (!policy) return res.status(404).json({ success: false, message: 'No policy found for this user' });
-    res.json({ success: true, policy });
+    res.json({ success: true, policy: sanitizePolicy(policy) });
   } catch (err) {
     next(err);
   }
@@ -62,9 +70,7 @@ exports.deletePolicy = async (req, res, next) => {
     const policy = await Policy.findOne({ userId: req.params.userId });
     if (!policy) return res.status(404).json({ success: false, message: 'Policy not found' });
 
-    if (policy.cloudinaryPublicId) {
-      await cloudinary.uploader.destroy(policy.cloudinaryPublicId, { resource_type: 'raw' }).catch(() => {});
-    }
+    await destroyByUrl(policy.policyFileUrl);
 
     await Policy.findByIdAndDelete(policy._id);
 

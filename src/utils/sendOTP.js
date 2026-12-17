@@ -17,7 +17,9 @@ const sendOTPviaSMS = async (phone, otp) => {
     return true;
   } catch (err) {
     console.error('❌ SMS OTP error:', err.message);
-    throw new Error('Failed to send SMS OTP. Please try again.');
+    const e = new Error('Failed to send SMS OTP. Please try again.');
+    e.expose = true;
+    throw e;
   }
 };
 

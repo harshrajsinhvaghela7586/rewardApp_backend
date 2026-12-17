@@ -11,6 +11,7 @@ const adminProtect = async (req, res, next) => {
 
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, env.jwt.secret);
+    if (decoded.typ) throw new Error('Not a login token'); // download-link tokens cannot be used to log in
 
     const admin = await Admin.findById(decoded.id).select('-password');
     if (!admin) {

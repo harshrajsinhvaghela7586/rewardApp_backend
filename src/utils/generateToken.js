@@ -10,6 +10,10 @@ const generateToken = (userId, expiresIn = env.jwt.expiresIn) => {
   );
 };
 
+// Short-lived customer access token. "sid" ties it to a login session so that logout / blocking works at once.
+const generateAccessToken = (userId, sid) =>
+  jwt.sign({ id: userId, sid: String(sid) }, env.jwt.secret, { expiresIn: `${env.jwt.accessMinutes}m` });
+
 const generateAdminToken = (adminId) => {
   const expiresIn =
     env.jwt.adminExpiresIn ||
@@ -26,5 +30,6 @@ const generateAdminToken = (adminId) => {
 
 module.exports = {
   generateToken,
+  generateAccessToken,
   generateAdminToken,
 };

@@ -84,6 +84,29 @@ const verifyLimiter = rateLimit({
   legacyHeaders: false,
 });
 app.use('/api/auth/verify-otp', verifyLimiter);
+// Password login / reset: per IP here, and each account also locks after 5 wrong passwords
+app.use('/api/auth/login-password', verifyLimiter);
+app.use('/api/auth/reset-password', verifyLimiter);
+
+// Refresh: generous (the app refreshes every few minutes while in use) but not unlimited
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  message: { success: false, message: 'Too many requests. Please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/auth/refresh', refreshLimiter);
+
+// Bank details: sensitive, so a tighter per-IP limit (changing saved details also needs the account password)
+const bankLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { success: false, message: 'Too many attempts. Try again after 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/user/bank', bankLimiter);
 
 // ── Admin login limiter (per IP; each admin account also locks after 5 wrong passwords) ──
 const adminLoginLimiter = rateLimit({
@@ -99,6 +122,11 @@ app.use('/api/admin/login', adminLoginLimiter);
 app.get('/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
+
+// ── Public pages required by Google Play (privacy policy + account deletion) ──
+const publicPages = require('./controllers/publicPagesController');
+app.get('/privacy-policy', publicPages.privacyPolicy);
+app.get('/delete-account', publicPages.deleteAccountPage);
 
 // ── All Routes (index se aayenge) ─────────────────────────────
 app.use('/api', routes);

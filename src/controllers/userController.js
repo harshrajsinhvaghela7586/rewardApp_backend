@@ -1,3 +1,6 @@
+const { eraseUser } = require('../utils/eraseUser');
+const { hashPassword, verifyPassword, passwordProblem } = require('../utils/password');
+const { revokeAllForUser } = require('../utils/sessions');
 const User = require('../models/User');
 const { getApplicationStatus } = require('../utils/profileStatus');
 const { destroyByUrl } = require('../utils/cloudinaryFiles');
@@ -22,7 +25,7 @@ exports.getMe = async (req, res, next) => {
 
     res.json({
       success: true,
-      user: sanitizeUser(user),
+      user: { ...sanitizeUser(user), hasPassword: !!user.passwordSetAt },
       application,
     });
   } catch (err) {
@@ -285,5 +288,56 @@ exports.updateProfile = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+// DELETE /api/user/me   body: { confirm: "DELETE" }
+// Google Play requires apps with accounts to let people delete the account and its data.
+exports.deleteMyAccount = async (req, res, next) => {
+  try {
+    if (!req.body || req.body.confirm !== 'DELETE') {
+      return res.status(400).json({ success: false, message: 'Please confirm by sending confirm: "DELETE".' });
+    }
+    await eraseUser(req.user, { by: 'user' });
+    res.json({ success: true, message: 'Your account and data have been deleted.' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+
+// POST /api/user/set-password
+// First time: no current password needed (the user just proved the number with an OTP).
+// Changing: the current password is required, and every other phone is logged out.
+exports.setPassword = async (req, res, next) => {
+  try {
+    const { password, currentPassword } = req.body;
+    const problem = passwordProblem(password);
+    if (problem) return res.status(400).json({ success: false, message: problem });
+
+    const user = await User.findById(req.user._id).select('+passwordHash');
+    if (user.passwordHash) {
+      if (!currentPassword || !(await verifyPassword(currentPassword, user.passwordHash))) {
+        return res.status(400).json({ success: false, message: 'Current password is not correct' });
+      }
+    }
+
+    user.passwordHash = await hashPassword(password);
+    user.passwordSetAt = new Date();
+    await user.save();
+    await revokeAllForUser(user._id, req.sid || null);
+
+    res.json({ success: true, message: 'Password saved', hasPassword: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/user/logout-all  - ends every login of this user, including this one
+exports.logoutAll = async (req, res, next) => {
+  try {
+    await revokeAllForUser(req.user._id);
+    res.json({ success: true, message: 'Logged out everywhere' });
+  } catch (err) {
+    next(err);
   }
 };

@@ -8,6 +8,11 @@ const userSchema = new mongoose.Schema(
     email: { type: String, trim: true, lowercase: true },
     dob: { type: Date },
     isGuest: { type: Boolean, default: false },
+    // Optional password (set after the first OTP login). Never returned by the API.
+    passwordHash: { type: String, select: false },
+    passwordSetAt: { type: Date },
+    passwordFailedAttempts: { type: Number, default: 0, select: false },
+    passwordLockedUntil: { type: Date, default: null, select: false },
     isVerified: { type: Boolean, default: false },
     status: {
       type: String,

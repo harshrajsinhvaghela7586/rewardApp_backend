@@ -32,6 +32,7 @@ const publicCard = (card) => ({
   createdAt: card.createdAt,
   issuedAt: card.createdAt,
   scratchedAt: card.scratchedAt || null,
+  payoutStatus: card.isScratched ? (card.payout && card.payout.status) || 'pending' : null,
 });
 
 // GET /api/policy/my-scratch-card
@@ -106,7 +107,7 @@ exports.myScratchCardHistory = async (req, res, next) => {
 
     const cards = await ScratchCard.find({ userId: req.user.id })
       .sort({ createdAt: -1 })
-      .select('_id amount currency isScratched scratchedAt createdAt');
+      .select('_id amount currency isScratched scratchedAt createdAt payout');
 
     return res.status(200).json({
       success: true,
@@ -117,6 +118,7 @@ exports.myScratchCardHistory = async (req, res, next) => {
         isScratched: c.isScratched,
         scratchedAt: c.scratchedAt,
         createdAt: c.createdAt,
+        payoutStatus: c.isScratched ? (c.payout && c.payout.status) || 'pending' : null,
       })),
       count: cards.length,
       pendingCount: cards.filter((c) => !c.isScratched).length,

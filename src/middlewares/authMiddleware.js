@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { env } = require('../config/env');
+const { sessionIsLive } = require('../utils/sessions');
 
 const protect = async (req, res, next) => {
   try {
@@ -20,6 +21,14 @@ const protect = async (req, res, next) => {
 
     if (user.status === 'blocked') {
       return res.status(403).json({ success: false, message: 'Account is blocked' });
+    }
+
+    // New-style tokens belong to a login session: logging out or ending the session works immediately
+    if (decoded.sid) {
+      if (!(await sessionIsLive(decoded.sid, user._id))) {
+        return res.status(401).json({ success: false, message: 'Session ended, please login again' });
+      }
+      req.sid = decoded.sid;
     }
 
     req.user = user;

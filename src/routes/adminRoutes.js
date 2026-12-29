@@ -71,4 +71,7 @@ router.post(
   adminScratchCardController.issueReward
 );
 
+router.get('/users/:userId/bank', ensureUserExists, adminScratchCardController.getUserBank);
+router.patch('/scratch-cards/:cardId/payout', validate(schemas.payout), adminScratchCardController.setPayout);
+
 module.exports = router;

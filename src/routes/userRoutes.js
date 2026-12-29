@@ -9,8 +9,16 @@ const {
 const { validate, schemas } = require('../middlewares/validate');
 const userController = require('../controllers/userController');
 const fileController = require('../controllers/fileController');
+const bankController = require('../controllers/bankController');
 
 router.get('/me', protect, userController.getMe);
+router.delete('/me', protect, userController.deleteMyAccount);
+router.post('/set-password', protect, validate(schemas.setPassword), userController.setPassword);
+router.post('/logout-all', protect, userController.logoutAll);
+
+router.get('/bank', protect, bankController.getMyBank);
+router.put('/bank', protect, validate(schemas.bank), bankController.saveMyBank);
+router.delete('/bank', protect, bankController.deleteMyBank);
 
 router.post('/apply-referral', protect, userController.applyReferral);
 router.post('/skip-referral', protect, userController.skipReferral);

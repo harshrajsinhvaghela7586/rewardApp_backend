@@ -17,6 +17,13 @@ const scratchCardSchema = new mongoose.Schema(
       required: true,
     },
     notificationSent: { type: Boolean, default: false },
+    // Cashback payout to the customer's bank account (done by the company, normally within 24 hours of issue)
+    payout: {
+      status: { type: String, enum: ['pending', 'paid'], default: 'pending' },
+      paidAt: { type: Date },
+      reference: { type: String, trim: true, maxlength: 60 },
+      paidBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
+    },
   },
   { timestamps: true }
 );

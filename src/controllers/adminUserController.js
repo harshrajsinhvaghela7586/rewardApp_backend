@@ -1,6 +1,8 @@
+const { eraseUser } = require('../utils/eraseUser');
 const User = require('../models/User');
 const Policy = require('../models/Policy');
 const ScratchCard = require('../models/ScratchCard');
+const BankAccount = require('../models/BankAccount');
 const ActivityLog = require('../models/ActivityLog');
 const { sanitizeUser, sanitizePolicy, USER_FILE_FIELDS } = require('../utils/sanitize');
 const { destroyByUrl } = require('../utils/cloudinaryFiles');
@@ -132,7 +134,12 @@ exports.getUserById = async (req, res, next) => {
     const policy = await Policy.findOne({ userId: user._id });
     const scratchCards = await ScratchCard.find({ userId: user._id }).sort({ createdAt: -1 });
 
-    res.json({ success: true, user: sanitizeUser(user), policy: sanitizePolicy(policy), scratchCards });
+    const bank = await BankAccount.findOne({ userId: user._id }).select('holderName ifsc accountLast4 updatedAt');
+    const bankSummary = bank
+      ? { saved: true, holderName: bank.holderName, ifsc: bank.ifsc, accountLast4: bank.accountLast4, updatedAt: bank.updatedAt }
+      : { saved: false };
+
+    res.json({ success: true, user: sanitizeUser(user), policy: sanitizePolicy(policy), scratchCards, bank: bankSummary });
   } catch (err) {
     next(err);
   }
@@ -219,16 +226,11 @@ exports.updateUser = async (req, res, next) => {
 // DELETE /api/admin/users/:id
 exports.deleteUser = async (req, res, next) => {
   try {
-    const user = await User.findByIdAndDelete(req.params.id);
+    const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
-    // Related data bhi delete karo (database + files stored on Cloudinary)
-    const policy = await Policy.findOneAndDelete({ userId: user._id });
-    await Promise.all([
-      ...USER_FILE_FIELDS.map((f) => destroyByUrl(user[f])),
-      destroyByUrl(policy && policy.policyFileUrl),
-    ]);
-    await ScratchCard.deleteMany({ userId: user._id });
+    // Same rules as "Delete my account": login/profile removed now, restricted copy kept for the retention period
+    await eraseUser(user, { by: 'admin' });
 
     await ActivityLog.create({
       action: 'USER_DELETED',
